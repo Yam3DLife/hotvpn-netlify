@@ -1,13 +1,14 @@
 exports.handler = async (event, context) => {
-  // 1. Получаем путь из запроса
-  const path = event.path.replace('/.netlify/functions/proxy', '').replace(/^\//, '');
-  
-  // Если путь пустой — ошибка
+  // Получаем путь из URL, отсекая всё лишнее
+  const urlParts = event.path.split('/.netlify/functions/proxy/');
+  let path = urlParts.length > 1 ? urlParts[1] : '';
+
+  // Если пути нет (открыли просто функцию без файла)
   if (!path) {
     return { statusCode: 400, body: 'Path required' };
   }
 
-  // 2. Проверяем токен
+  // Проверка токена
   const token = event.queryStringParameters?.token;
   let fileNameWithoutExt = path.replace('.txt', '').replace('subs/', '');
   const expectedToken = `${fileNameWithoutExt}_SECRET`;
@@ -16,11 +17,11 @@ exports.handler = async (event, context) => {
     return { statusCode: 403, body: 'Forbidden' };
   }
 
-  // 3. Идём в GitHub API (используем переменные окружения Netlify)
   const owner = process.env.GH_OWNER;
   const repo = process.env.GH_REPO;
   const ghToken = process.env.GH_TOKEN;
   
+  // Формируем запрос к GitHub API
   const githubUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${path}`;
 
   try {
@@ -33,12 +34,12 @@ exports.handler = async (event, context) => {
     });
 
     if (!response.ok) {
-      return { statusCode: 404, body: 'Not found on GitHub' };
+      // Если GitHub вернул ошибку (404), выводим её для отладки
+      return { statusCode: 404, body: `Not found on GitHub. Path: ${path}` };
     }
 
     const fileContent = await response.text();
 
-    // 4. Отдаём файл с кэшем на 60 секунд
     return {
       statusCode: 200,
       headers: {
@@ -49,6 +50,6 @@ exports.handler = async (event, context) => {
       body: fileContent
     };
   } catch (err) {
-    return { statusCode: 500, body: 'Internal Server Error' };
+    return { statusCode: 500, body: 'Internal Server Error: ' + err.message };
   }
 };
